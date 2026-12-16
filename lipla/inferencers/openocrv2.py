@@ -16,7 +16,7 @@ from .ocr_box_nms import keep_ocr_box_indices
 from .ppocr import CTCDecoder, OCRResult, _validate_bgr_image, crop_and_get_perspective
 
 OPENOCR_REPO_ID = "bukuroo/OpenOCRv2-ONNX"
-OPENOCR_REVISION = "5c9f57a8f88b48a7885d13f88df2dc264546cb87"
+OPENOCR_REVISION = "11e9f0a12ac3db2d1744444105972db42a1ad7ef"
 DET_STRIDE = 4
 DET_MEAN = np.asarray([123.675, 116.28, 103.53], dtype=np.float32)
 DET_STD = np.asarray([58.395, 57.12, 57.375], dtype=np.float32)
@@ -32,12 +32,18 @@ def preprocess_rec(image: np.ndarray) -> np.ndarray:
     return np.ascontiguousarray((data[None] / 255 - 0.5) / 0.5)
 
 
-def preprocess_det(image: np.ndarray, size: int):
+def preprocess_det(
+    image: np.ndarray, size: int, *, fixed_shape: tuple[int, int] | None = None
+):
+    """Resize the long edge and pad only to the next stride-aligned shape."""
     h, w = image.shape[:2]
     factor = size / max(h, w)
+    if fixed_shape is not None:
+        factor = min(fixed_shape[0] / h, fixed_shape[1] / w)
     rw, rh = max(1, round(w * factor)), max(1, round(h * factor))
     rgb = Image.fromarray(image[:, :, ::-1]).resize((rw, rh), Image.Resampling.BILINEAR)
-    tensor = np.zeros((1, 3, size, size), np.float32)
+    canvas_h, canvas_w = fixed_shape or (((rh + 31) // 32) * 32, ((rw + 31) // 32) * 32)
+    tensor = np.zeros((1, 3, canvas_h, canvas_w), np.float32)
     tensor[0, :, :rh, :rw] = (
         np.asarray(rgb, dtype=np.float32).transpose(2, 0, 1) - DET_MEAN[:, None, None]
     ) / DET_STD[:, None, None]
@@ -107,6 +113,7 @@ class OpenOCRv2:
         new_area_names=None,
         mode="ctc",
         iou_threshold=0.30,
+        det_target_size=384,
         providers=None,
         cache_dir=None,
         revision=OPENOCR_REVISION,
@@ -116,6 +123,12 @@ class OpenOCRv2:
             raise ValueError("OpenOCRv2 mode must be 'ctc' or 'ar'")
         if not 0 < iou_threshold <= 1:
             raise ValueError("iou_threshold must be in (0, 1]")
+        if (
+            isinstance(det_target_size, bool)
+            or not isinstance(det_target_size, int)
+            or det_target_size < 32
+        ):
+            raise ValueError("det_target_size must be an integer >= 32")
         self.mode = mode
         self.iou_threshold = iou_threshold
 
@@ -137,12 +150,16 @@ class OpenOCRv2:
                 resolve(path, filename), providers=providers
             )
 
-        self.det_session = session(det_model_path, "openocrv2_det.onnx")
+        self.det_session = session(det_model_path, "openocrv2_det_dynamic.onnx")
         det_input = self.det_session.get_inputs()[0]
         self.det_input_name = det_input.name
-        self.det_size = (
-            det_input.shape[-1] if isinstance(det_input.shape[-1], int) else 1600
-        )
+        height, width = det_input.shape[-2:]
+        if isinstance(height, int) != isinstance(width, int):
+            raise ValueError(
+                "OpenOCRv2 detector must have both spatial axes fixed or both dynamic"
+            )
+        self.det_fixed_shape = (height, width) if isinstance(height, int) else None
+        self.det_target_size = det_target_size
         self.rec_session = session(
             rec_model_path,
             "openocrv2_rec_ctc.onnx"
@@ -206,7 +223,9 @@ class OpenOCRv2:
 
     def __call__(self, image):
         _validate_bgr_image(image)
-        tensor, scale, content = preprocess_det(image, self.det_size)
+        tensor, scale, content = preprocess_det(
+            image, self.det_target_size, fixed_shape=self.det_fixed_shape
+        )
         outputs = self.det_session.run(None, {self.det_input_name: tensor})
         boxes = decode_detection(
             outputs, image.shape[:2], scale, content, self.iou_threshold

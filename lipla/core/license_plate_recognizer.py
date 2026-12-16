@@ -129,6 +129,7 @@ class Recognizer:
         ocr_mode: OpenOCRv2の "ctc"（既定）または "ar"。
         ocr_ar_decoder_path: OpenOCRv2 AR用のデコーダーONNXパス。
         ocr_iou_threshold: OpenOCRv2の文字ボックス重複を抑制する四角形IoU。
+        ocr_det_size: 切り出し後の文字検出入力の目標長辺（既定384）。
         ocr_revision: OpenOCRv2ウェイトのHugging Faceリビジョン。
         new_area_names: 新規地名のリスト。(新規地名が発行された際に利用)
         providers: ONNX Runtimeの実行プロバイダー。
@@ -152,6 +153,7 @@ class Recognizer:
         ocr_mode: str = "ctc",
         ocr_ar_decoder_path: str | Path | None = None,
         ocr_iou_threshold: float = 0.30,
+        ocr_det_size: int = 384,
         ocr_revision: str | None = None,
         new_area_names: list[str] | None = None,
         providers: list[str] | None = None,
@@ -165,6 +167,12 @@ class Recognizer:
             ocr_backend == "ppocrv6" and ocr_mode == "ar"
         ):
             raise ValueError("ocr_mode must be 'ctc' or 'ar' (OpenOCRv2 only)")
+        if (
+            isinstance(ocr_det_size, bool)
+            or not isinstance(ocr_det_size, int)
+            or ocr_det_size < 32
+        ):
+            raise ValueError("ocr_det_size must be an integer >= 32")
         self.ocr_thresh = ocr_thresh
         characters_path = (
             Path(__file__).resolve().parents[1] / "configs" / "characters.yml"
@@ -180,6 +188,7 @@ class Recognizer:
         self.plate_normalizer = PlateNormalizer()
         ocr_options = dict(
             dict_path=ocr_dict_path,
+            det_target_size=ocr_det_size,
             characters_path=characters_path,
             new_area_names=new_area_names,
             providers=providers,

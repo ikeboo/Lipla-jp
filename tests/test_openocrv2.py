@@ -66,12 +66,19 @@ def test_rec_preprocess_uses_native_ladder_and_rgb(width, expected):
 
 
 def test_det_preprocess_letterboxes_without_normalizing_padding():
-    x = np.zeros((10, 20, 3), np.uint8)
-    tensor, scale, content = preprocess_det(x, 64)
+    x = np.zeros((11, 20, 3), np.uint8)
+    tensor, scale, content = preprocess_det(x, 128)
+    assert tensor.shape == (1, 3, 96, 128)
+    assert content == (70, 128)
+    assert scale == (128 / 20, 70 / 11)
+    assert (tensor[0, :, :70, :] < 0).all() and not tensor[0, :, 70:, :].any()
+
+
+def test_det_preprocess_can_still_use_explicit_fixed_graph():
+    x = np.zeros((11, 20, 3), np.uint8)
+    tensor, _, content = preprocess_det(x, 384, fixed_shape=(64, 64))
     assert tensor.shape == (1, 3, 64, 64)
-    assert content == (32, 64)
-    assert scale == (3.2, 3.2)
-    assert (tensor[0, :, :32, :] < 0).all() and not tensor[0, :, 32:, :].any()
+    assert content == (35, 64)
 
 
 def test_ar_stops_on_eos_without_collapsing_repeated_digits():

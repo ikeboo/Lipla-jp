@@ -23,20 +23,20 @@
     import lipla
 
     rec = lipla.Recognizer()
-    results = rec("samples/00.jpg") # パスまたはcv2image
+    results = rec("samples/00.jpg")  # パスまたはcv2image
     ```
 - 出力データ
     ```python
     result = results[0]  # 複数の検出結果が格納されています
-    result.area          # 世田谷
+    result.area  # 世田谷
     result.class_number  # 種別(300)
-    result.kana          # かな(あ)
-    result.number        # 番号(1234)
-    result.plate_image   # 正規化したプレート画像
+    result.kana  # かな(あ)
+    result.number  # 番号(1234)
+    result.plate_image  # 正規化したプレート画像
     result.original_image  # 入力元画像
-    result.det_image     # 検出領域を描画した元画像
+    result.det_image  # 検出領域を描画した元画像
     result.result_image  # 正規化画像と認識結果の表示画像
-    result.visualize()   # 検出画像と認識結果を並べて表示
+    result.visualize()  # 検出画像と認識結果を並べて表示
     ```
 
 ### ✏️Tips
@@ -60,12 +60,14 @@
 ```python
 from lipla import Recognizer
 
-recognizer = Recognizer()                 # OpenOCRv2 CTC
+recognizer = Recognizer()  # OpenOCRv2 CTC
 recognizer_ar = Recognizer(ocr_mode="ar")  # OpenOCRv2 自己回帰デコーダー
 recognizer_v6 = Recognizer(ocr_backend="ppocrv6")
 ```
 
 OpenOCRv2は文字領域同士の四角形IoUが0.30以上の場合、検出信頼度の高い領域を残してから文字認識を実行します。必要に応じて `ocr_iou_threshold` を調整できます。プレート自体の検出モデルは従来どおりGTR Poseです。
+
+両バックエンドとも、Liplaが切り出したプレートの文字検出入力は長辺384pxが既定です。OpenOCRv2のONNXは高さ・幅が可変で、縦横比を保ち、右端と下端に32の倍数までだけ余白を入れます。細かい文字には `Recognizer(ocr_det_size=512)` などで長辺を調整できます。固定入力のカスタムOpenOCRv2モデルを指定した場合は、そのモデルの入力形状が優先されます。
 
 OpenOCRv2のONNXと辞書は[Hugging Face](https://huggingface.co/bukuroo/OpenOCRv2-ONNX)から初回に取得します。ONNX Runtimeだけで動作し、PyTorchは変換時のみ必要です。
 

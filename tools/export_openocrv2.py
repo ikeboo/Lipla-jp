@@ -71,12 +71,21 @@ def export(source, destination, mode, det_size):
     ).eval()
     with torch.no_grad():
         if mode == "det":
+            spatial_axes = {2: "height", 3: "width"}
+            map_axes = {2: "map_height", 3: "map_width"}
             save(
                 Detector(m),
                 (torch.zeros(1, 3, det_size, det_size),),
-                "det",
+                "det_dynamic",
                 ["pixel_values"],
                 ["dense_logits", "sparse_logits", "sparse_coefficients", "basis"],
+                {
+                    "pixel_values": spatial_axes,
+                    **dict.fromkeys(
+                        ("dense_logits", "sparse_logits", "sparse_coefficients"),
+                        map_axes,
+                    ),
+                },
             )
             return
         x = torch.zeros(1, 3, 32, 128)
@@ -143,7 +152,7 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("destination", type=Path)
     parser.add_argument("mode", choices=["det", "ctc", "ar"])
-    parser.add_argument("--det-size", type=int, default=1600)
+    parser.add_argument("--det-size", type=int, default=384)
     args = parser.parse_args()
     if args.det_size < 32 or args.det_size % 32:
         parser.error("--det-size must be a positive multiple of 32")

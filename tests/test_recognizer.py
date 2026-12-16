@@ -69,6 +69,7 @@ def test_readme_recognizer_api_uses_default_downloads(monkeypatch):
         "mode": "ctc",
         "decoder_path": None,
         "iou_threshold": 0.30,
+        "det_target_size": 384,
     }
 
 
@@ -401,5 +402,6 @@ def test_recognizer_selects_ar_or_legacy_ppocr(monkeypatch):
     module.Recognizer(ocr_mode="ar", ocr_ar_decoder_path="decoder.onnx")
     assert _OCRModel.calls[-1][3]["mode"] == "ar"
     assert _OCRModel.calls[-1][3]["decoder_path"] == "decoder.onnx"
-    module.Recognizer(ocr_backend="ppocrv6")
+    module.Recognizer(ocr_backend="ppocrv6", ocr_det_size=512)
     assert "mode" not in _OCRModel.calls[-1][3]
+    assert _OCRModel.calls[-1][3]["det_target_size"] == 512
