@@ -21,6 +21,7 @@ PPOCR_DICT_FILENAME: Final = "inference.yml"
 def download_model_file(
     filename: str,
     *,
+    repo_id: str = MODEL_REPO_ID,
     cache_dir: str | Path | None = None,
     revision: str = MODEL_REVISION,
     local_files_only: bool = False,
@@ -33,6 +34,7 @@ def download_model_file(
 
     Args:
         filename: モデルリポジトリ内のファイル名。
+        repo_id: Hugging Faceのモデルリポジトリ。
         cache_dir: Hugging Faceキャッシュの保存先。
         revision: 取得するコミットまたはリビジョン。
         local_files_only: ネットワークへ接続せずキャッシュだけを利用するか。
@@ -42,7 +44,7 @@ def download_model_file(
     """
 
     path = hf_hub_download(
-        repo_id=MODEL_REPO_ID,
+        repo_id=repo_id,
         filename=filename,
         revision=revision,
         cache_dir=cache_dir,

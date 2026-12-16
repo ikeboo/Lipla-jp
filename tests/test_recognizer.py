@@ -42,7 +42,7 @@ def test_readme_recognizer_api_uses_default_downloads(monkeypatch):
     _PoseModel.images.clear()
     _OCRModel.calls.clear()
     monkeypatch.setattr(license_plate_recognizer, "PoseDetector", _PoseModel)
-    monkeypatch.setattr(license_plate_recognizer, "PPOCR", _OCRModel)
+    monkeypatch.setattr(license_plate_recognizer, "OpenOCRv2", _OCRModel)
 
     rec = lipla.Recognizer()
     results = rec(np.zeros((32, 64, 3), dtype=np.uint8))
@@ -63,7 +63,13 @@ def test_readme_recognizer_api_uses_default_downloads(monkeypatch):
     assert ocr_options == {
         "dict_path": None,
         "new_area_names": None,
-        **shared_options,
+        "providers": None,
+        "cache_dir": None,
+        "local_files_only": False,
+        "mode": "ctc",
+        "decoder_path": None,
+        "iou_threshold": 0.30,
+        "det_target_size": 384,
     }
 
 
@@ -74,7 +80,7 @@ def test_recognizer_passes_detection_threshold_to_ecpose(monkeypatch):
     _PoseModel.calls.clear()
     _OCRModel.calls.clear()
     monkeypatch.setattr(license_plate_recognizer, "PoseDetector", _PoseModel)
-    monkeypatch.setattr(license_plate_recognizer, "PPOCR", _OCRModel)
+    monkeypatch.setattr(license_plate_recognizer, "OpenOCRv2", _OCRModel)
 
     lipla.Recognizer(det_thresh=0.85)
 
@@ -86,7 +92,7 @@ def test_recognizer_stores_ocr_threshold(monkeypatch):
     from lipla.core import license_plate_recognizer
 
     monkeypatch.setattr(license_plate_recognizer, "PoseDetector", _PoseModel)
-    monkeypatch.setattr(license_plate_recognizer, "PPOCR", _OCRModel)
+    monkeypatch.setattr(license_plate_recognizer, "OpenOCRv2", _OCRModel)
 
     assert lipla.Recognizer().ocr_thresh == 0.5
     assert lipla.Recognizer(ocr_thresh=0.75).ocr_thresh == 0.75
@@ -135,7 +141,7 @@ def test_recognizer_adds_new_area_names_to_ocr_and_vocabulary(monkeypatch):
     _PoseModel.calls.clear()
     _OCRModel.calls.clear()
     monkeypatch.setattr(license_plate_recognizer, "PoseDetector", _PoseModel)
-    monkeypatch.setattr(license_plate_recognizer, "PPOCR", _OCRModel)
+    monkeypatch.setattr(license_plate_recognizer, "OpenOCRv2", _OCRModel)
 
     rec = lipla.Recognizer(new_area_names=["札幌新", "札幌"])
 
@@ -154,7 +160,7 @@ def test_recognizer_accepts_path_containing_japanese_characters(monkeypatch, tmp
     _PoseModel.images.clear()
     _OCRModel.calls.clear()
     monkeypatch.setattr(license_plate_recognizer, "PoseDetector", _PoseModel)
-    monkeypatch.setattr(license_plate_recognizer, "PPOCR", _OCRModel)
+    monkeypatch.setattr(license_plate_recognizer, "OpenOCRv2", _OCRModel)
 
     source_image = np.zeros((12, 24, 3), dtype=np.uint8)
     source_image[:, :8] = (10, 20, 30)
@@ -383,3 +389,19 @@ def test_visualize_displays_detection_and_recognition_images(monkeypatch):
     assert ax2.title == "Recognition Result"
     assert ax2.axis_setting == "off"
     assert show_calls == [True]
+
+
+def test_recognizer_selects_ar_or_legacy_ppocr(monkeypatch):
+    from lipla.core import license_plate_recognizer as module
+
+    monkeypatch.setattr(module, "PoseDetector", _PoseModel)
+    monkeypatch.setattr(module, "OpenOCRv2", _OCRModel)
+    monkeypatch.setattr(module, "PPOCR", _OCRModel)
+    _OCRModel.calls.clear()
+
+    module.Recognizer(ocr_mode="ar", ocr_ar_decoder_path="decoder.onnx")
+    assert _OCRModel.calls[-1][3]["mode"] == "ar"
+    assert _OCRModel.calls[-1][3]["decoder_path"] == "decoder.onnx"
+    module.Recognizer(ocr_backend="ppocrv6", ocr_det_size=512)
+    assert "mode" not in _OCRModel.calls[-1][3]
+    assert _OCRModel.calls[-1][3]["det_target_size"] == 512
