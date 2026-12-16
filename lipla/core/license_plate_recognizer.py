@@ -10,6 +10,7 @@ import yaml
 from PIL import ImageFont
 
 from lipla.inferencers.model_loader import MODEL_REVISION
+from lipla.inferencers.openocrv2 import OpenOCRv2
 from lipla.inferencers.pose_detector import PoseDetector
 from lipla.inferencers.ppocr import PPOCR, OCRResult
 
@@ -119,11 +120,16 @@ class Recognizer:
     Args:
         pose_model_path: プレート検出用EdgeCrafterPoseONNXモデルのパス。``None`` の場合は既定の
             モデルをダウンロードする。
-        ocr_det_model_path: PPOCR検出ONNXモデルのパス。
-        ocr_rec_model_path: PPOCR認識ONNXモデルのパス。
+        ocr_det_model_path: 文字検出ONNXモデルのパス。
+        ocr_rec_model_path: 文字認識ONNXモデルのパス。
         det_thresh: プレート検出の信頼度しきい値。
         ocr_thresh: OCRの4項目すべてがこの値未満の結果を除外するしきい値。
-        ocr_dict_path: PPOCR文字辞書のパス。
+        ocr_dict_path: OCR文字辞書のパス。
+        ocr_backend: "openocrv2"（既定）または "ppocrv6"。
+        ocr_mode: OpenOCRv2の "ctc"（既定）または "ar"。
+        ocr_ar_decoder_path: OpenOCRv2 AR用のデコーダーONNXパス。
+        ocr_iou_threshold: OpenOCRv2の文字ボックス重複を抑制する四角形IoU。
+        ocr_revision: OpenOCRv2ウェイトのHugging Faceリビジョン。
         new_area_names: 新規地名のリスト。(新規地名が発行された際に利用)
         providers: ONNX Runtimeの実行プロバイダー。
         cache_dir: モデルのキャッシュディレクトリ。
@@ -142,12 +148,23 @@ class Recognizer:
         det_thresh: float = 0.1,
         ocr_thresh: float = 0.5,
         ocr_dict_path: str | Path | None = None,
+        ocr_backend: str = "openocrv2",
+        ocr_mode: str = "ctc",
+        ocr_ar_decoder_path: str | Path | None = None,
+        ocr_iou_threshold: float = 0.30,
+        ocr_revision: str | None = None,
         new_area_names: list[str] | None = None,
         providers: list[str] | None = None,
         cache_dir: str | Path | None = None,
         revision: str = MODEL_REVISION,
         local_files_only: bool = False,
     ) -> None:
+        if ocr_backend not in {"openocrv2", "ppocrv6"}:
+            raise ValueError("ocr_backend must be 'openocrv2' or 'ppocrv6'")
+        if ocr_mode not in {"ctc", "ar"} or (
+            ocr_backend == "ppocrv6" and ocr_mode == "ar"
+        ):
+            raise ValueError("ocr_mode must be 'ctc' or 'ar' (OpenOCRv2 only)")
         self.ocr_thresh = ocr_thresh
         characters_path = (
             Path(__file__).resolve().parents[1] / "configs" / "characters.yml"
@@ -161,17 +178,32 @@ class Recognizer:
             local_files_only=local_files_only,
         )
         self.plate_normalizer = PlateNormalizer()
-        self.ocr_model = PPOCR(
-            ocr_det_model_path,
-            ocr_rec_model_path,
+        ocr_options = dict(
             dict_path=ocr_dict_path,
             characters_path=characters_path,
             new_area_names=new_area_names,
             providers=providers,
             cache_dir=cache_dir,
-            revision=revision,
             local_files_only=local_files_only,
         )
+        if ocr_backend == "openocrv2":
+            if ocr_revision is not None:
+                ocr_options["revision"] = ocr_revision
+            self.ocr_model = OpenOCRv2(
+                ocr_det_model_path,
+                ocr_rec_model_path,
+                mode=ocr_mode,
+                decoder_path=ocr_ar_decoder_path,
+                iou_threshold=ocr_iou_threshold,
+                **ocr_options,
+            )
+        else:
+            self.ocr_model = PPOCR(
+                ocr_det_model_path,
+                ocr_rec_model_path,
+                revision=ocr_revision if ocr_revision is not None else revision,
+                **ocr_options,
+            )
 
         with characters_path.open("r", encoding="utf-8") as file:
             characters = yaml.safe_load(file)

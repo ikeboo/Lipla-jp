@@ -86,6 +86,11 @@ class CTCDecoder:
         # PaddleOCR reserves index zero for CTC blank and appends a space.
         self.character = ["<blank>", *(str(value) for value in dictionary), " "]
 
+        self._load_filters(characters_path, new_area_names)
+
+    def _load_filters(
+        self, characters_path: str | Path, new_area_names: list[str] | None
+    ) -> None:
         with Path(characters_path).open("r", encoding="utf-8") as file:
             filter_characters = yaml.safe_load(file)
         character_array = np.asarray(self.character)

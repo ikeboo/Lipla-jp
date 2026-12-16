@@ -129,20 +129,22 @@ class FixedFieldRecognizer:
     """プレートの既知レイアウトから4項目を個別認識する。
 
     Args:
-        ocr_model: PP-OCRの文字認識セッションとデコーダーを持つオブジェクト。
+        ocr_model: 文字認識を実行するバックエンド。
         parser: 地名とひらがなの語彙を保持するOCR結果パーサー。
     """
 
     def __init__(self, ocr_model: RecognitionModel, parser: OCRResultParser) -> None:
         self.ocr_model = ocr_model
         self.parser = parser
-        decoder_characters = self.ocr_model.decoder.character
+        decoder = getattr(self.ocr_model, "decoder", None)
+        decoder_characters = getattr(decoder, "character", ())
         self.area_tokens = tuple(
             (
                 area,
                 tuple(decoder_characters.index(character) for character in area),
             )
             for area in parser.areas
+            if all(character in decoder_characters for character in area)
         )
 
     def recognize(self, image: np.ndarray) -> CandidateMap:
@@ -170,7 +172,9 @@ class FixedFieldRecognizer:
             "rec_target_height",
             "decoder",
         )
-        if not all(hasattr(self.ocr_model, name) for name in required):
+        if not hasattr(self.ocr_model, "recognize_crop") and not all(
+            hasattr(self.ocr_model, name) for name in required
+        ):
             return candidates
 
         height, width = image.shape[:2]
@@ -220,21 +224,28 @@ class FixedFieldRecognizer:
     ) -> TextCandidate:
         if crop.size == 0:
             return TextCandidate("", 0.0)
-        rec_input = preprocess_rec(crop, target_height=self.ocr_model.rec_target_height)
-        rec_outputs = self.ocr_model.rec_session.run(
-            None, {self.ocr_model.rec_input_name: rec_input}
-        )
-        text, score = self.ocr_model.decoder.decode(rec_outputs[0], filters=filters)
+        if hasattr(self.ocr_model, "recognize_crop"):
+            text, score = self.ocr_model.recognize_crop(crop, filters=filters)
+        else:
+            text, score = self.ocr_model.decoder.decode(
+                self._ctc_probabilities(crop), filters=filters
+            )
         return TextCandidate(str(text).strip(), float(score))
+
+    def _ctc_probabilities(self, crop: np.ndarray) -> np.ndarray:
+        if hasattr(self.ocr_model, "ctc_probabilities"):
+            return self.ocr_model.ctc_probabilities(crop)
+        rec_input = preprocess_rec(crop, target_height=self.ocr_model.rec_target_height)
+        return self.ocr_model.rec_session.run(
+            None, {self.ocr_model.rec_input_name: rec_input}
+        )[0]
 
     def _recognize_area(self, crop: np.ndarray) -> TextCandidate:
         if crop.size == 0:
             return TextCandidate("", 0.0)
-        rec_input = preprocess_rec(crop, target_height=self.ocr_model.rec_target_height)
-        rec_outputs = self.ocr_model.rec_session.run(
-            None, {self.ocr_model.rec_input_name: rec_input}
-        )[0]
-        probabilities = np.asarray(rec_outputs, dtype=np.float64)[0]
+        if getattr(self.ocr_model, "mode", None) == "ar" or not self.area_tokens:
+            return self._recognize_crop(crop, ["areas"])
+        probabilities = np.asarray(self._ctc_probabilities(crop), dtype=np.float64)[0]
         log_probabilities = np.log(np.clip(probabilities, 1e-30, 1.0))
         scores = np.asarray(
             [
@@ -245,20 +256,14 @@ class FixedFieldRecognizer:
         )
         best_index = int(np.argmax(scores))
         normalizer = logsumexp(scores)
+        if not np.isfinite(normalizer):
+            return self._recognize_crop(crop, ["areas"])
         confidence = float(np.exp(scores[best_index] - normalizer))
         return TextCandidate(self.area_tokens[best_index][0], confidence)
 
     def _recognize_class_number(self, crop: np.ndarray) -> TextCandidate:
-        if crop.size == 0:
-            return TextCandidate("", 0.0)
-        rec_input = preprocess_rec(crop, target_height=self.ocr_model.rec_target_height)
-        rec_outputs = self.ocr_model.rec_session.run(
-            None, {self.ocr_model.rec_input_name: rec_input}
-        )[0]
-        text, score = self.ocr_model.decoder.decode(
-            rec_outputs, filters=FIELD_FILTERS["class_number"]
-        )
-        return TextCandidate(str(text).strip().upper(), float(score))
+        candidate = self._recognize_crop(crop, FIELD_FILTERS["class_number"])
+        return TextCandidate(candidate.text.upper(), candidate.score)
 
     @staticmethod
     def _merge_class_number_candidates(
@@ -294,11 +299,10 @@ class FixedFieldRecognizer:
     ) -> dict[str, float]:
         if crop.size == 0:
             return {}
-        rec_input = preprocess_rec(crop, target_height=self.ocr_model.rec_target_height)
-        rec_outputs = self.ocr_model.rec_session.run(
-            None, {self.ocr_model.rec_input_name: rec_input}
-        )[0]
-        probabilities = np.asarray(rec_outputs)[0]
+        if getattr(self.ocr_model, "mode", None) == "ar":
+            candidate = self._recognize_crop(crop, ["hiragana"])
+            return {candidate.text: candidate.score}
+        probabilities = np.asarray(self._ctc_probabilities(crop))[0]
         character_indices = {
             character: self.ocr_model.decoder.character.index(character)
             for character in allowed_characters

@@ -52,8 +52,22 @@
     |タスク|モデル名|
     |----|----|
     |プレート検出|GTR Pose|
-    |OCR|PPOCRv6 medium|
+    |OCR|OpenOCRv2 CTC（既定） / AR / PP-OCRv6 medium|
 - ONNXベースのライブラリ、PyTorch依存なし
+
+### OCRモデルの切り替え
+
+```python
+from lipla import Recognizer
+
+recognizer = Recognizer()                 # OpenOCRv2 CTC
+recognizer_ar = Recognizer(ocr_mode="ar")  # OpenOCRv2 自己回帰デコーダー
+recognizer_v6 = Recognizer(ocr_backend="ppocrv6")
+```
+
+OpenOCRv2は文字領域同士の四角形IoUが0.30以上の場合、検出信頼度の高い領域を残してから文字認識を実行します。必要に応じて `ocr_iou_threshold` を調整できます。プレート自体の検出モデルは従来どおりGTR Poseです。
+
+OpenOCRv2のONNXと辞書は[Hugging Face](https://huggingface.co/bukuroo/OpenOCRv2-ONNX)から初回に取得します。ONNX Runtimeだけで動作し、PyTorchは変換時のみ必要です。
 
 ### 📄 License
 このプロジェクトは[MIT License](LICENSE)のもとで公開されています。
@@ -63,3 +77,4 @@
 
 - [GTR](https://github.com/Intellindust-AI-Lab/GTR)
 - [PaddleOCR](https://github.com/PADDLEPADDLE/PADDLEOCR)
+- [OpenOCRv2](https://github.com/YesianRohn/OpenOCRv2)（[公式ウェイト](https://huggingface.co/Yesianrohn/OpenOCRv2)、Apache-2.0）
